@@ -132,7 +132,7 @@ module.exports = {
           email,
           gender,
         },
-        { returnDocument: 'after', runValidators: true },
+        { returnDocument: "after", runValidators: true },
       );
 
       if (!updatedEmployee) {
@@ -195,46 +195,76 @@ module.exports = {
     }
   },
 
-  patchEmployee: (req, res) => {
+  patchEmployee: async (req, res) => {
+    const { id } = req.params;
+    const content = req.body;
+
     try {
-      const id = parseInt(req.params.id);
-      const updates = req.body; // jo bhi fields bheji gayi hain
-
-      const index = data.findIndex((emp) => emp.id === id);
-
-      /**
-       * PATCH: In Patch if resource not found it will consider a failure
-       */
-      if (index === -1) {
-        return res.status(404).send({
-          message: `Employee not found with id ${id}`,
-          code: "404",
-        });
-      }
-
-      // koi field bheji hi nahi gayi
-      if (!updates || Object.keys(updates).length === 0) {
+      if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(400).send({
-          message: "No fields provided to update",
           code: "400",
+          message: "Invalid Employee Id",
         });
       }
 
-      /**
-       * PATCH: According to REST API rules if fields are missing leave that fields unchanged
-       *
-       */
-      data[index] = { ...data[index], ...updates };
+      const allowedFields = ["firstName", "lastName", "email", "gender"];
+      const updatedData = {};
+
+      for (const key of allowedFields) {
+        if (content && content[key] !== undefined) {
+          updatedData[key] = content[key];
+        }
+      }
+
+      if (Object.keys(updatedData).length === 0) {
+        return res.status(400).send({
+          code: "400",
+          message: `Provide at least one valid field to update: ${allowedFields.join(", ")}`,
+        });
+      }
+
+      if (typeof updatedData.email === "string") {
+        updatedData.email = updatedData.email.trim().toLowerCase();
+      }
+
+      const foundEmployee = await Employee.findByIdAndUpdate(
+        id,
+        { $set: updatedData },
+        {
+          returnDocument: "after",
+          runValidators: true,
+        },
+      );
+
+      if (!foundEmployee) {
+        return res.status(404).send({
+          code: "404",
+          message: "Employee not found, Please check your Id",
+        });
+      }
 
       return res.status(200).send({
-        data: data[index],
-        message: "Employee field has been updated!",
         code: "200",
+        data: foundEmployee,
       });
     } catch (error) {
+      if (error.name === "ValidationError") {
+        return res.status(400).send({
+          code: "400",
+          message: error.message,
+        });
+      }
+
+      if (error.code === 11000) {
+        return res.status(409).send({
+          code: "409",
+          message: "Email already exists",
+        });
+      }
+
       return res.status(500).send({
-        message: error.message,
         code: "500",
+        message: error.message,
         reason: "Internal Server Error",
       });
     }
