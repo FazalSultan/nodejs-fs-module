@@ -1,60 +1,48 @@
+const User = require("../model/auth/registerUser.model");
 const bcrypt = require("bcrypt");
-const fs = require("fs").promises;
-const path = require("path");
-const rolesList = require('../constant/rolesList')
 
-const objUsers = {
-  users: require("../constant/users.json"),
-  setUsers: function (data) {
-    this.users = data;
-  },
-};
-
-//path to the json file
-const filePath = path.join(__dirname, "..", "constant", "users.json");
+const SALT_ROUNDS = 10;
 
 module.exports = {
   registerEmployee: async (req, res) => {
     try {
-      const { userEmail, userPassword } = req.body;
-      if (!userEmail || !userPassword ) {
+      const { email, password } = req.body;
+
+      if (!email || !password) {
         return res.status(400).send({
           code: "400",
-          message: "User's Email , Password and Roles are Required!",
+          message: "User's Email and Password are Required!",
         });
       }
 
-      //Check for Duplicate
-      const duplicate = objUsers.users.find(
-        (person) => person.email == userEmail,
-      );
-      if (duplicate) {
+      const normalizedEmail = email.toLowerCase().trim();
+
+      const foundByEmail = await User.findOne({ email: normalizedEmail });
+
+      if (foundByEmail) {
         return res.status(409).send({
           code: "409",
-          message: `User is exits with this email: ${userEmail}`,
+          message: "User is already registered with this email",
         });
       }
 
-      //if no duplicates , then create a hashpassword
-      const hashedPassword = await bcrypt.hash(userPassword, 10);
-      const newUser = {
-        email: userEmail,
-        roles: [rolesList.User],
-        password: hashedPassword,
-      };
+      const hashPassword = await bcrypt.hash(password, SALT_ROUNDS);
 
-      objUsers.setUsers([...objUsers.users, newUser]);
-      await fs.writeFile(
-        filePath,
-        JSON.stringify(objUsers.users, null, 2),
-        "utf-8",
-      );
+      await User.create({
+        email: normalizedEmail,
+        password: hashPassword,
+      });
 
       return res.status(201).send({
-        code: "201 ",
-        message: "User has been register!",
+        code: "201",
+        message: "User registered successfully",
       });
     } catch (error) {
+      if (error.code === 11000) {
+        return res.status(409).json({
+          message: "An employee already exists with this email",
+        });
+      }
       return res.status(500).send({
         code: "500",
         message: "Internal Server Error",
