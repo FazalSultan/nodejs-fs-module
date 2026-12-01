@@ -1,104 +1,79 @@
 const bcrypt = require("bcrypt");
-require("dotenv").config();
 const jwt = require("jsonwebtoken");
+const User = require("../model/auth/registerUser.model");
 
-const fs = require("fs").promises;
-const path = require("path");
-
-const objUsers = {
-  users: require("../constant/users.json"),
-  setUsers: function (data) {
-    this.users = data;
-  },
-};
-
-const filePath = path.join(__dirname, "..", "constant", "users.json");
 module.exports = {
   handleLoginUser: async (req, res) => {
     try {
-      const { userEmail, userPassword } = req.body;
-      if (!userEmail || !userPassword) {
+      const httpOrigin = {
+        httpOnly: true,
+        maxAge: 24 * 60 * 60 * 1000, // 1 day
+        sameSite: "None",
+        secure: true,
+      };
+
+      const { email, password } = req.body;
+      if (!email || !password) {
         return res.status(400).send({
           code: "400",
           message: "User's Email and Password are Required!",
         });
       }
 
-      if (userEmail && !userEmail.includes("@")) {
+      if (!email.includes("@")) {
         return res.status(400).send({
           code: "400",
           message: "Email is not in a valid Format, it should includes @",
         });
       }
 
-      const foundUser = objUsers.users.find(
-        (person) => person.email == userEmail,
-      );
+      const foundUser = await User.findOne({ email: email }).select('+password');
+
+      /**
+       * findone always return true (if found) or false(if not found), not an array
+       * so we can check it like if(foundUser)
+       */
       if (!foundUser) {
         return res.status(401).send({
           code: "401",
-          message: "You're Un-Authorized, due this Access is Denied.",
+          message: "Email or Password is Invalid",
         });
       }
 
-      if (foundUser) {
-        const matchUser = await bcrypt.compare(
-          userPassword,
-          foundUser.password,
-        );
-        if (matchUser) {
-          //create JWT
-          const roles = Object.values(foundUser.roles);
+        const isMatch = await bcrypt.compare(password, foundUser.password);
+        
+        if (isMatch) {
           const accessToken = jwt.sign(
-            { userInfo: { email: foundUser.email, roles: roles } }, // avoiding password for secuirity purposes
+            { id: foundUser._id, email: foundUser.email }, // avoid sensitive data here
             process.env.ACCESS_SECRET_TOKEN,
             { expiresIn: "15m", algorithm: "HS256" },
           );
 
           const refreshToken = jwt.sign(
-            { email: foundUser.email }, // avoiding password for secuirity purposes
+            { id: foundUser._id, email: foundUser.email },
             process.env.REFRESH_SECRET_TOKEN,
             { expiresIn: "1d", algorithm: "HS256" },
           );
 
-          /**
-           * Now save the refreshToken in the file with the logged user.
-           */
-          const otherUser = objUsers.users.filter(
-            (person) => person.email != foundUser.email,
-          );
-          const currentUser = { ...foundUser, refreshToken };
+           await User.updateOne({ _id: foundUser._id }, { refreshToken });
 
-          //update it in memory
-          objUsers.setUsers([...otherUser, currentUser]);
-
-          //now write to the file
-          await fs.writeFile(filePath, JSON.stringify(objUsers.users, null, 2));
-
-          res.cookie("refreshToken", refreshToken, {
-            httpOnly: true,
-            maxAge: 24 * 60 * 60 * 1000, // 1 day
-            sameSite: "None",
-            secure: true,
-          });
-
+          // save the refreshtoken in the cookie
+          res.cookie("refreshToken" , refreshToken , httpOrigin);
           return res.status(200).send({
             code: "200",
-            message: "You've Logged In.",
             accessToken,
+            message: "User Logged In Successfully ..",
           });
         } else {
           return res.status(401).send({
             code: "401",
-            message: "Email or Password is Invalid",
+            message: "Email or Password is invalid",
           });
         }
-      }
     } catch (error) {
       return res.status(500).send({
         code: "500",
         message: "Internal Server Error",
-        info: error.message,
       });
     }
   },
