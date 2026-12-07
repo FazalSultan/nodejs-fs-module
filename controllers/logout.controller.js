@@ -11,16 +11,16 @@ module.exports = {
 
       const refreshToken = req.cookies?.refreshToken;
 
-      // Cookie nahi hai, matlab already logged out
+      // no cookie it means user is already logged out
       if (!refreshToken) {
         res.clearCookie("refreshToken", cookieOptions);
         return res.status(204).send();
       }
 
-      // DB se token hata do (user mile ya na mile, koi farq nahi)
+      // removed token from db
       await User.updateOne({ refreshToken }, { $unset: { refreshToken: "" } });
 
-      // Cookie hamesha clear karo
+     
       res.clearCookie("refreshToken", cookieOptions);
 
       return res.status(200).send({
