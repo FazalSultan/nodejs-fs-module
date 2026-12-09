@@ -103,7 +103,6 @@ module.exports = {
       });
     }
 
-    //if  an employee is existed with the password field
     if (existed && Object.keys(existed).includes("password")) {
       return res.status(409).send({
         message: `A employee is already Present with this ${email} along with the password field`,
